@@ -1,0 +1,23 @@
+digraph SectorFlow {
+graph[bgcolor="#101622",pad=".4",nodesep=.38,ranksep=".55",fontname="DejaVu Sans",fontcolor="white",fontsize=22,label="SectorFlow    /    Partitioning by sector",labelloc=t]
+node[shape=box,style="rounded,filled",fillcolor="#202d41",color="#476186",fontname="DejaVu Sans",fontcolor="white",margin=".22,.14"]
+edge[color="#95adc9",fontcolor="#bfd0eb",fontname="DejaVu Sans",fontsize=11,arrowsize=.75]
+browser[label="Web UI   •   Swagger   •   Load test"]
+gateway[label="FastAPI Gateway\nsector_id % 4",fillcolor="#354c37",color="#c9fa78"]
+browser->gateway[label="  HTTP / JSON  :8080"]
+subgraph cluster_data {
+ label="4 independent writers    •    SQLite WAL + transactional outbox";color="#526078";fontsize=15;margin=20
+s0[label="shard0   /   voter\n04   08   12   16",color="#79d9ff"]
+s1[label="shard1   /   voter\n01   05   09   13",color="#c4afff"]
+s2[label="shard2   /   voter\n02   06   10   14",color="#fcb677"]
+s3[label="shard3\n03   07   11   15",color="#68e4ba"]
+}
+gateway->s0;gateway->s1[label="  buy / refund"];gateway->s2[label="  price vote 2/3"];gateway->s3
+bus[label="Redis Streams   •   AOF\ntickets:0   /   tickets:1   /   tickets:2   /   tickets:3",color="#fcb677"]
+s0->bus;s1->bus[label="  XADD"];s2->bus[label="  JSON v1"];s3->bus
+worker[label="Projection worker\ndeduplicate event_id"]
+replica[shape=cylinder,label="SQLite read model\nsales + inventory + events + offsets",color="#c9fa78"]
+bus->worker[label="  XREAD"]
+worker->replica[label="  atomic commit"]
+replica->gateway[label="  dashboard SQL",style=dashed,constraint=false]
+}

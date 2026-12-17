@@ -1,0 +1,48 @@
+name: sectorflow
+x-app: &app
+  build: .
+  restart: unless-stopped
+x-shard: &shard
+  <<: *app
+  command: uvicorn shard:app --host 0.0.0.0 --port 8000 --no-access-log
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: redis-server --appendonly yes --appendfsync always
+    restart: unless-stopped
+    volumes: [ "streams:/data" ]
+  shard0:
+    <<: *shard
+    environment: {NODE: "0"}
+    volumes: [ "db0:/data" ]
+  shard1:
+    <<: *shard
+    environment: {NODE: "1"}
+    volumes: [ "db1:/data" ]
+  shard2:
+    <<: *shard
+    environment: {NODE: "2"}
+    volumes: [ "db2:/data" ]
+  shard3:
+    <<: *shard
+    environment: {NODE: "3"}
+    volumes: [ "db3:/data" ]
+  worker:
+    <<: *app
+    command: python worker.py
+    volumes: [ "readmodel:/data" ]
+  gateway:
+    <<: *app
+    command: uvicorn gateway:app --host 0.0.0.0 --port 8000
+    environment:
+      NODES: http://shard0:8000,http://shard1:8000,http://shard2:8000,http://shard3:8000
+      PRICE: "${PRICE:-15000}"
+    ports: [ "127.0.0.1:8080:8000" ]
+    volumes: [ "readmodel:/data" ]
+volumes:
+  db0: {}
+  db1: {}
+  db2: {}
+  db3: {}
+  streams: {}
+  readmodel: {}

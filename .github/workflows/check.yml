@@ -1,0 +1,24 @@
+name: Integration
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet && docker compose up --build -d
+      - name: Wait for all writers and quorum
+        run: |
+          for i in {1..60}; do
+            if curl -fsS http://127.0.0.1:8080/api/stats | jq -e '.price and ([.nodes[].sectors[]] | length == 16)'; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - run: docker compose exec -T gateway python tests/smoke.py
+      - run: docker compose exec -T gateway python scripts/load.py
+      - if: failure()
+        run: docker compose logs --tail=60
+      - if: always()
+        run: docker compose down

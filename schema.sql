@@ -1,0 +1,22 @@
+CREATE TABLE IF NOT EXISTS sectors(
+ id INTEGER PRIMARY KEY, capacity INTEGER NOT NULL CHECK(capacity>0),
+ remaining INTEGER NOT NULL CHECK(remaining BETWEEN 0 AND capacity),
+ version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS orders(
+ id TEXT PRIMARY KEY, sector INTEGER NOT NULL REFERENCES sectors(id),
+ qty INTEGER NOT NULL CHECK(qty BETWEEN 1 AND 8),
+ total INTEGER NOT NULL CHECK(total>0), status TEXT NOT NULL CHECK(status IN ('sold','refunded')),
+ created TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS by_sector ON orders(sector,created DESC);
+CREATE TABLE IF NOT EXISTS outbox(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE NOT NULL,
+ payload TEXT NOT NULL CHECK(json_valid(payload)), sent INTEGER DEFAULT 0 NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pending ON outbox(seq) WHERE sent=0;
+CREATE TABLE IF NOT EXISTS voter(
+ slot INTEGER PRIMARY KEY CHECK(slot=1), promised TEXT NOT NULL,
+ ballot TEXT, price INTEGER
+);
+INSERT OR IGNORE INTO voter(slot,promised) VALUES(1,'');
