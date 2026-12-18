@@ -217,4 +217,3 @@ SectorFlow is a local educational deployment. It has one gateway, one Redis inst
 - [Detailed demonstration guide](docs/GUIDE_RU.md)
 - [Local test notes](docs/TESTS.md)
 
-This project builds on the original SectorFlow prototype developed with AI assistance.
