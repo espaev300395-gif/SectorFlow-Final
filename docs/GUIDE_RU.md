@@ -283,7 +283,7 @@ A popular sector, the single gateway, the broker and the worker can become bottl
 
 ## 7. Git and submission
 
-Run git status and git log -1 --oneline from the repository root. Check that the instructor can access the correct branch. Each participant should contribute, explain the whole system and submit the work in Canvas by the deadline. Follow course rules for AI assistance. The original SectorFlow prototype was developed with AI assistance.
+Run git status and git log -1 --oneline from the repository root. Check that the instructor can access the correct branch. Each participant should contribute, explain the whole system and submit the work in Canvas by the deadline. 
 
 ## 8. Troubleshooting
 
