@@ -51,7 +51,7 @@ async def decide():
             if sum('promised' in a for a in acks)>=2:
                 price = chosen
                 return price
-        raise HTTPException(503,'Нет кворума для согласования цены')
+        raise HTTPException(503,'Price unavailable. Fewer than two voters agreed.')
 
 
 @app.get('/')

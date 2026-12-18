@@ -1,5 +1,5 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SectorFlow • Билетная система</title>
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SectorFlow • Ticket booking</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0e121b;color:#f5f7fb;font:15px Arial,sans-serif}
 main{max-width:1180px;margin:auto;padding:24px}header,.line,.metrics,.grid,.actions{display:flex;align-items:center;justify-content:space-between;gap:14px}
@@ -29,21 +29,21 @@ summary{cursor:pointer;font-family:monospace}pre{font-size:12px;white-space:pre-
 </style>
 <main>
 <header><b><i class="logo"></i>SectorFlow</b><div class="actions"><span id="online" class="tag"></span><a href="/docs">API ↗</a></div></header>
-<h1>Almaty Open Air</h1><span class="muted">Демонстрационный концерт · 16 секторов · 1 920 мест</span>
-<div class="metrics"><div><small>Продано · шарды</small><strong id="sold">—</strong></div><div><small>Продано · реплика</small><strong id="copy">—</strong></div><div><small>Выручка · реплика</small><strong id="money">—</strong></div><div><small>В очереди Outbox</small><strong id="queue">—</strong></div></div>
-<section class="grid"><article><div class="line"><h2>Выберите сектор</h2><small>Свободные места</small></div><div class="stage">СЦЕНА</div><div id="map"></div><div id="legend"></div></article>
-<article class="ticket"><div class="line"><strong>ALMATY / LIVE</strong><small>ВХОДНОЙ БИЛЕТ</small></div>
+<h1>Almaty Open Air</h1><span class="muted">Demo concert · 16 sectors · 1,920 places</span>
+<div class="metrics"><div><small>Tickets sold · shards</small><strong id="sold">—</strong></div><div><small>Tickets sold · replica</small><strong id="copy">—</strong></div><div><small>Revenue · replica</small><strong id="money">—</strong></div><div><small>Pending outbox events</small><strong id="queue">—</strong></div></div>
+<section class="grid"><article><div class="line"><h2>Choose a sector</h2><small>Places available</small></div><div class="stage">STAGE</div><div id="map"></div><div id="legend"></div></article>
+<article class="ticket"><div class="line"><strong>ALMATY / LIVE</strong><small>GENERAL ADMISSION</small></div>
 <h2 id="selected"></h2><code id="route"></code><div class="dash"></div>
-<div class="line"><label for="qty">Количество</label><select id="qty"></select></div>
-<div class="line"><span>Итого</span><b id="total"></b></div>
-<button id="purchase" disabled>Купить билеты</button><div id="msg" role="status"></div><div class="barcode"></div></article></section>
-<section class="grid"><article><div class="line"><h2 id="listTitle">Заказы</h2><small>Последние 30</small></div><div id="orders"></div></article>
-<article><h2>События реплики</h2><div id="events"></div></article></section>
-<small>Учебный стенд · Покупки и возвраты без списания денег · <a href="/api/stats">Состояние узлов</a></small>
+<div class="line"><label for="qty">Quantity</label><select id="qty"></select></div>
+<div class="line"><span>Total</span><b id="total"></b></div>
+<button id="purchase" disabled>Buy tickets</button><div id="msg" role="status"></div><div class="barcode"></div></article></section>
+<section class="grid"><article><div class="line"><h2 id="listTitle">Orders</h2><small>Latest 30</small></div><div id="orders"></div></article>
+<article><h2>Replica events</h2><div id="events"></div></article></section>
+<small>Demo only · Purchases and refunds involve no real payments · <a href="/api/stats">Shard status</a></small>
 </main>
 <script>
 const el=id=>document.getElementById(id), colors=['#79d9ff','#c4afff','#fcb677','#68e4ba']
-const fmt=n=>n.toLocaleString('ru-RU')+' ₸', pad=n=>String(n).padStart(2,'0')
+const fmt=n=>n.toLocaleString('en-US')+' ₸', pad=n=>String(n).padStart(2,'0')
 let s=5, states={}, price, busy=false, pending=null, last='', rev=0
 async function api(url,body){
  const r=await fetch('/api/'+url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
@@ -62,19 +62,19 @@ function paint(){
  const b=el('s'+i);b.innerHTML=pad(i)+'<span>'+(states[i]?.remaining??'offline')+' / 120</span>'
  b.className=i===s?'active':'';b.disabled=!states[i]
  }
- el('selected').textContent='Сектор '+pad(s);el('route').textContent=s+' % 4 = '+s%4+'  →  shard'+s%4
- el('listTitle').textContent='Заказы · сектор '+pad(s)
+ el('selected').textContent='Sector '+pad(s);el('route').textContent=s+' % 4 = '+s%4+'  →  shard'+s%4
+ el('listTitle').textContent='Orders · sector '+pad(s)
  el('total').textContent=price?fmt(price*el('qty').value):'—'
  el('qty').disabled=busy||!!pending
  el('purchase').disabled=busy||!price||!states[s]||(!pending&&states[s].remaining<+el('qty').value)
- el('purchase').textContent=pending?'Повторить с тем же ключом':'Купить билеты'
+ el('purchase').textContent=pending?'Retry with the same key':'Buy tickets'
 }
 el('qty').onchange=paint
 async function orders(){
  const token=++rev
  try{
  const d=await api('sector/'+s);if(token!==rev)return
- el('orders').innerHTML=d.orders.map(o=>'<div class="row line"><code>#'+o.id.slice(-8)+'</code><span>'+o.qty+' × '+fmt(o.total/o.qty)+'</span>'+(o.status==='sold'?'<button data-key="'+o.id.slice(o.id.indexOf('-')+1)+'">Вернуть</button>':'<small>Возврат</small>')+'</div>').join('')||'<p class="muted">В этом секторе пока нет заказов.</p>'
+ el('orders').innerHTML=d.orders.map(o=>'<div class="row line"><code>#'+o.id.slice(-8)+'</code><span>'+o.qty+' × '+fmt(o.total/o.qty)+'</span>'+(o.status==='sold'?'<button data-key="'+o.id.slice(o.id.indexOf('-')+1)+'">Refund</button>':'<small>Refunded</small>')+'</div>').join('')||'<p class="muted">No orders in this sector yet.</p>'
  }catch(e){if(token===rev)el('orders').textContent=e.message}
 }
 async function refresh(){
@@ -82,17 +82,17 @@ async function refresh(){
  const [a,r]=await Promise.all([api('stats'),api('replica')])
  const up=a.nodes.filter(n=>!n.offline);price=a.price
  states=Object.fromEntries(up.flatMap(n=>n.sectors.map(t=>[t.id,t])))
- el('online').textContent=up.length+'/4 узлов'
+ el('online').textContent=up.length+'/4 shards'
  el('legend').innerHTML=a.nodes.map((n,i)=>'<span style="color:'+colors[i]+'">● shard'+i+' '+(n.offline?'OFF':'')+'</span>').join('')
- el('sold').textContent=up.length===4?Object.values(states).reduce((v,t)=>v+t.capacity-t.remaining,0):'Нет данных'
+ el('sold').textContent=up.length===4?Object.values(states).reduce((v,t)=>v+t.capacity-t.remaining,0):'Unavailable'
  el('queue').textContent=up.length===4?up.reduce((v,n)=>v+n.pending,0):'—'
  el('copy').textContent=r.sold;el('money').textContent=fmt(r.revenue)
  if(last!==JSON.stringify(r.events)){
  last=JSON.stringify(r.events)
- el('events').innerHTML=r.events.map(e=>'<details><summary style="color:'+colors[e.shard]+'">'+e.type+' · S'+pad(e.order.sector)+' · v'+e.state.version+'</summary><pre>'+JSON.stringify(e,null,2)+'</pre></details>').join('')||'<p class="muted">Ожидаем первое событие.</p>'
+ el('events').innerHTML=r.events.map(e=>'<details><summary style="color:'+colors[e.shard]+'">'+e.type+' · S'+pad(e.order.sector)+' · v'+e.state.version+'</summary><pre>'+JSON.stringify(e,null,2)+'</pre></details>').join('')||'<p class="muted">Waiting for the first event.</p>'
  }
  paint();await orders()
- }catch(e){el('online').textContent='Нет связи';el('purchase').disabled=true}
+ }catch(e){el('online').textContent='Disconnected';el('purchase').disabled=true}
 }
 async function action(key){
  if(busy||key&&pending)return
@@ -101,7 +101,7 @@ async function action(key){
  paint()
  try{
  const o=await api(key?'refund/'+s+'/'+key:'buy',key?{}:pending)
- pending=null;el('msg').textContent=(key?'Возврат выполнен':'Покупка оформлена')+' · #'+o.id.slice(-8)
+ pending=null;el('msg').textContent=(key?'Refund complete':'Purchase confirmed')+' · #'+o.id.slice(-8)
  }catch(e){if(e.status===409)pending=null;el('msg').textContent=e.message}
  busy=false;await refresh();paint()
 }

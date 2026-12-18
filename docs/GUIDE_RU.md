@@ -1,19 +1,16 @@
-# SectorFlow — запуск и защита
+# SectorFlow demo and defense guide
 
-**Тема № 6. Partitioning.** Вы продаёте билеты на учебный концерт Almaty Open Air. В каждом из 16 секторов по 120 мест. Билет даёт вход в сектор без фиксированного кресла. Один заказ содержит от 1 до 8 билетов одного сектора. На новом стенде билет стоит 15 000 ₸. Можно оформить возврат всего заказа. Платёжных интеграций нет.
+**Course topic 6 · Horizontal partitioning**
 
-**Главная мысль защиты.** По номеру сектора шлюз заранее знает, в какую базу направить покупку. Все операции с одним остатком выполняет один владелец данных. Поэтому за последние места можно конкурировать, не блокируя запись в трёх других базах.
+SectorFlow sells general admission tickets for a single concert. A buyer selects a sector and a quantity. A ticket reserves space in that sector without assigning a seat. The venue has 1,920 places across 16 sectors. Each order contains one to eight tickets, and a refund reverses the whole order. The default price is 15,000 KZT. No money changes hands.
 
-![Работающий интерфейс во время доставки события](demo.png)
+![Booking two tickets in sector 6](demo.png)
 
-## 1. Подготовка Windows
+## 1. Prepare the Windows demo
 
-Понадобятся Docker Desktop с запущенным Linux-движком, браузер и PowerShell. Git нужен только для работы с репозиторием. Python и Redis запускаются в контейнерах. Для первой сборки нужен интернет. Проведите первую сборку до экзамена.
+Use Docker Desktop with Linux containers, a browser and PowerShell. The Python runtime and Redis run in containers. Allow time to download the images before the exam.
 
-1. Распакуйте архив целиком. Для примера будем использовать D:\SectorFlow. Если архив создал ещё одну вложенную папку, откройте ту, где виден compose.yaml.
-2. Запустите Docker Desktop и дождитесь готовности движка.
-3. В адресной строке открытой папки наберите powershell и нажмите Enter. Все команды ниже выполняйте в этом окне, по одной строке. Команды для другого окна выполняйте тоже из этой папки.
-4. Проверьте расположение файлов и доступ к движку.
+Open the directory containing compose.yaml in File Explorer. Type powershell in the address bar and press Enter. Run each command in that directory.
 
 ~~~powershell
 Get-Location
@@ -21,11 +18,12 @@ Get-ChildItem
 docker version
 docker compose version
 docker compose config --quiet
+$LASTEXITCODE
 ~~~
 
-В списке должны быть Dockerfile, compose.yaml, index.html и папки docs, scripts, tests. У docker version должны быть разделы Client и Server. Последняя команда при успехе обычно ничего не печатает. Проверить код завершения можно через `$LASTEXITCODE`, ожидается 0.
+Look for both Client and Server in the Docker output. A valid Compose configuration normally produces no output and returns 0.
 
-### Собрать и запустить
+### Start the application
 
 ~~~powershell
 docker compose up -d --build
@@ -34,9 +32,9 @@ docker compose logs --tail=25 gateway worker
 Start-Process http://127.0.0.1:8080
 ~~~
 
-Флаг --build пересобирает приложение, -d оставляет его работать в фоне. При первом запуске дождитесь загрузки образов. Увидите 7 контейнеров — gateway, shard0, shard1, shard2, shard3, redis и worker. Статус Up говорит о запущенном процессе. Готовность проверьте по надписи «4/4 узлов» и появлению цены. Если узлы ещё загружаются, страница сама обновится.
+The build flag rebuilds the application images. Detached mode leaves the containers running in the background. Expect gateway, shard0 through shard3, redis and worker. Wait until the page displays 4/4 shards and a price.
 
-### Подготовить окна для защиты
+### Open the supporting views
 
 ~~~powershell
 Start-Process http://127.0.0.1:8080/docs
@@ -46,30 +44,30 @@ Start-Process .\docs\architecture.png
 docker compose exec gateway python tests/smoke.py
 ~~~
 
-Swagger позволяет вызывать методы через Try it out → Execute. В stats видны узлы, секторы, ожидающие события и голоса. В replica видны обработанные события, курсоры и выручка. Страницу с чистым JSON обновляйте вручную. Smoke-тест покупает два места в секторе 5, повторяет запрос, проверяет ошибки и возвращает билеты. Ожидайте три строки PASS. Нужно минимум два свободных места и работающие сервисы. Записи о проверке останутся в истории.
+Swagger UI lets you try requests. The stats endpoint reports shard inventory, pending events and voter state. The replica endpoint reports sales, revenue, recent events and stream positions. Refresh these JSON pages manually. The smoke test needs two free places in sector 5 and no competing orders. It should print three PASS lines. Its refund restores available inventory while preserving the order history.
 
-## 2. Как объяснить схему за минуту
+## 2. Explain the architecture in one minute
 
-![Направление запросов и событий](architecture.png)
+![SectorFlow data flow](architecture.png)
 
-«У нас четыре независимых хранилища. Браузер обращается только к шлюзу. Шлюз вычисляет остаток от деления номера сектора на четыре. Запрос на покупку идёт на один узел. Он в одной SQL-транзакции меняет остаток, записывает заказ и событие для публикации. После фиксации транзакции пользователь получает ответ. Фоновый отправитель передаёт событие в Redis Streams. Обработчик читает поток и обновляет отдельную базу для отчётов. Поэтому продажи могут продолжаться, пока аналитика отстаёт. Для согласования единой цены при старте шлюза используется большинство из трёх узлов».
+The browser sends HTTP requests to the gateway. For a purchase, the gateway calculates the sector number modulo four. The selected shard checks its own inventory, creates the order and records an outgoing event in one SQL transaction. It can acknowledge the purchase as soon as that transaction commits. A background relay sends the event to Redis Streams. The worker reads each stream and updates a separate reporting database. Sales can continue when reporting falls behind. Three of the four shard services also vote to establish one price for the concert.
 
-| Узел | Секторы | Том | Поток |
+| Shard | Sectors | Volume | Stream |
 |---|---|---|---|
 | shard0 | 4, 8, 12, 16 | db0 | tickets:0 |
 | shard1 | 1, 5, 9, 13 | db1 | tickets:1 |
 | shard2 | 2, 6, 10, 14 | db2 | tickets:2 |
 | shard3 | 3, 7, 11, 15 | db3 | tickets:3 |
 
-**Partition key** — sector_id. Знак % означает остаток от деления. Для 5 это 1, поскольку 5 = 4 × 1 + 1. Для 13 тоже 1. Для 8 ответ 0. На каждом узле есть своя SQLite с одинаковой схемой и разными строками. Это горизонтальное разделение данных между физическими файлами. Деление таблицы по столбцам называлось бы вертикальным.
+The partition key is the sector number. For example, 5 and 13 both leave remainder 1 when divided by four. Each shard owns different rows with the same schema. This is horizontal partitioning. Splitting columns across tables would be vertical partitioning.
 
-**Почему выбран сектор.** Если распределять по случайному номеру заказа, два покупателя одного сектора могут попасть к разным владельцам остатка. Тогда потребуется дополнительная координация. Здесь заказ, проверяемый остаток и Outbox находятся рядом. Цена такого решения — перегрузка одного узла, если все хотят в один сектор.
+Using the sector as the key keeps all requests for the same inventory under one writer. Random order IDs would scatter related purchases and require coordination around the remaining places. The tradeoff is that one popular sector can overload its shard.
 
-## 3. Сценарий защиты на 8–10 минут
+## 3. Live demonstration
 
-### Шаг 1. Покупка и проверка маршрута
+### Step 1. Trace a purchase
 
-Покажите схему, затем на главной странице выберите 05 и количество 2. До нажатия проверьте формулу 5 % 4 = 1. Нажмите «Купить билеты». При исходных 120 местах останется 118, сумма составит 30 000 ₸. Число проданных билетов возрастёт на два. Чуть позже столько же покажет реплика. Раскройте TicketSold.
+Choose sector 05 and quantity 2. Show the route 5 % 4 = 1. Click **Buy tickets**. With an initial 120 places, 118 remain. At the default price the total is 30,000 KZT. The primary count increases by two and the replica catches up. Expand the TicketSold event.
 
 ~~~powershell
 Invoke-RestMethod http://127.0.0.1:8080/api/sector/5 | ConvertTo-Json -Depth 6
@@ -77,23 +75,25 @@ docker compose exec shard1 python scripts/inspect_db.py
 docker compose exec shard2 python scripts/inspect_db.py
 ~~~
 
-В первом ответе ищите shard = 1, remaining = 118 и заказ со статусом sold. На shard1 будут строки секторов 1, 5, 9, 13. На shard2 сектора 5 нет. Скрипт открывает файл в режиме чтения. Он показывает последние пять заказов, два события, план запроса и результат проверки целостности. Строка SEARCH orders USING INDEX by_sector показывает использование индекса по сектору и времени.
+Find shard 1, the new order and its sold status. Shard 1 contains sectors 1, 5, 9 and 13. Shard 2 has no sector 5. The inspection script opens the database in read-only mode. It prints the last five orders, two recent events, an execution plan and an integrity check. SEARCH orders USING INDEX by_sector indicates an indexed lookup. The same example query uses sector 5 on every shard to illustrate the plan.
 
-### Шаг 2. Событие в настоящем брокере
+### Step 2. Inspect the broker
 
 ~~~powershell
+docker compose exec redis redis-cli PING
+docker compose exec redis redis-cli --scan
 docker compose exec redis redis-cli XLEN tickets:1
 docker compose exec redis redis-cli --raw XREVRANGE tickets:1 + - COUNT 2
 docker compose logs --tail=12 worker
 ~~~
 
-XLEN возвращает длину потока, включая предыдущие события. XREVRANGE читает последние записи начиная с новой. В JSON найдите тип TicketSold, номер шарда 1, количество 2, total 30000, состояние сектора и event_id. У сообщения есть также ID Redis. Он указывает позицию в потоке. Одинаковое бизнес-событие при повторной отправке может получить другой ID Redis, но сохраняет event_id.
+PING should return PONG. Streams appear when they receive their first message. XLEN includes previous events. XREVRANGE returns the most recent entries first. Match the event_id to the outbox. The Redis ID records a position in the stream. A repeated publication can have a new Redis ID while retaining the original event UUID.
 
-На сайте нажмите «Вернуть» у своего заказа. Появится TicketRefunded, статус станет refunded, остаток вернётся к первоначальному. Повторите XREVRANGE. Запись о продаже сохраняется для истории.
+Click **Refund** next to your order and repeat XREVRANGE. TicketRefunded restores the places. The order remains in the history with status refunded.
 
-### Шаг 3. Повтор запроса после потери ответа
+### Step 3. Simulate a lost response
 
-Выполните весь блок в одном PowerShell. Переменная key должна оставаться той же для обоих POST.
+Keep the same PowerShell session and reuse the generated key.
 
 ~~~powershell
 $api = 'http://127.0.0.1:8080/api'
@@ -107,15 +107,15 @@ Invoke-RestMethod "$api/refund/9/$key" -Method Post
 (Invoke-RestMethod "$api/sector/9").state
 ~~~
 
-Оба запроса покупки возвращают один ID. Остаток уменьшается только на два. Возврат тоже применяется один раз. Ключ действует в пределах сектора. Если изменить qty с тем же ключом уже сохранённого заказа, получите HTTP 409. После возврата старая покупка остаётся в состоянии refunded. Для новой покупки нужен новый ключ.
+Both purchases should return the same order ID. Inventory decreases once and the two refunds restore it once. The version rises by two in total. Keys are scoped to a sector. Changing the quantity with an already saved key returns HTTP 409. Use a fresh key for a new purchase.
 
-### Шаг 4. Отставание реплики
+### Step 4. Demonstrate replica lag
 
 ~~~powershell
 docker compose stop worker
 ~~~
 
-Купите один билет в сектор 6. Сверху «Продано · шарды» увеличится на 1, а «Продано · реплика» останется прежним. При работающем Redis очередь Outbox может уже быть нулевой. Это означает, что отправитель доставил запись брокеру. Сам обработчик пока остановлен.
+Buy one ticket in sector 6. The primary count increases while the replica count stays unchanged. Pending outbox events may already be zero because the relay can still reach Redis.
 
 ~~~powershell
 docker compose exec redis redis-cli --raw XREVRANGE tickets:2 + - COUNT 1
@@ -123,15 +123,15 @@ docker compose start worker
 docker compose logs --tail=10 worker
 ~~~
 
-Дождитесь совпадения счётчиков. Обработчик продолжил с сохранённой позиции. Покажите появившееся событие и верните билет. Так демонстрируется eventual consistency — после прекращения изменений и восстановления доставки данные сходятся.
+Wait for the counts to agree and refund the ticket. The worker resumes from its stored position. Once updates stop and delivery recovers, the two views converge. This is eventual consistency.
 
-### Шаг 5. Отказ брокера
+### Step 5. Interrupt event delivery
 
 ~~~powershell
 docker compose stop redis
 ~~~
 
-Купите один билет в сектор 5. Продажа сохранится на shard1. В Outbox останется запись с sent = 0. В логах при этом ожидается сообщение о неудачной доставке.
+Buy one ticket in sector 5. The sale commits and the outbox retains a record with sent = 0.
 
 ~~~powershell
 docker compose exec shard1 python scripts/inspect_db.py
@@ -139,63 +139,62 @@ docker compose logs --tail=15 shard1
 docker compose start redis
 ~~~
 
-Через несколько секунд проверьте, что очередь опустела и реплика обновилась. Верните билет. Отличие от предыдущего опыта состоит в месте ожидания события. При выключенном worker оно уже лежит в Redis, при выключенном Redis — на диске у отправителя.
+The relay should log a connection failure during the outage. After Redis restarts, repeat the inspection and check that the same event now has sent = 1. Verify the replica and refund the ticket. When the worker stops, the event waits in Redis. When the broker stops, it waits in the shard's outbox.
 
-### Шаг 6. Отказ шарда
+### Step 6. Stop one partition
 
 ~~~powershell
 docker compose stop shard3
 ~~~
 
-Дождитесь «3/4 узлов». Недоступны секторы 3, 7, 11, 15. Покупка в секторе 6 продолжает работать через shard2. Общий остаток при неполных данных скрыт, чтобы не показать неверное число. Верните билет в секторе 6.
+The page should show 3/4 shards. Sectors 3, 7, 11 and 15 become unavailable. Buy and refund one ticket in sector 6. The application hides incomplete primary totals. The replica does not accept replacement writes.
 
 ~~~powershell
 docker compose start shard3
 docker compose ps
 ~~~
 
-Восстановленный узел читает свой том. Реплика используется для отчётов и не принимает продажи за отсутствующий узел. Это ограничивает доступность, зато исключает двух независимых владельцев одного остатка.
+Wait for all four nodes to respond. Shard 3 reads its existing volume.
 
-### Шаг 7. Нагрузка и горячий раздел
+### Step 7. Compare a hot partition with distributed demand
 
-Убедитесь, что все сервисы запущены. Верните покупки, особенно в секторе 16. Во время теста не меняйте заказы вручную.
+Restore all services and ensure sector 16 has 120 free places. Leave at least ten free places in each other sector. Avoid manual purchases during the run.
 
 ~~~powershell
 docker compose exec gateway python scripts/load.py --workers 24 --count 160
+docker compose exec gateway python scripts/load.py --workers 24 --count 96
 ~~~
 
-- **hot** направляет 160 покупок по одному месту в сектор 16. При 120 свободных местах будет 120 ответов 200 и 40 ответов 409. Это ожидаемые отказы по бизнес-правилу.
-- **spread** распределяет 160 покупок по 16 секторам, по 10 на каждый. Если везде хватает мест, будет 160 успешных покупок.
-- **req/s** — все завершённые запросы покупки в секунду, включая 409. **p50** — медиана времени ответа, **p95** — время, в которое уложилось примерно 95% запросов. Время ожидания свободного места в пуле нагрузки до отправки не учитывается.
-- После каждого режима скрипт сверяет продажи каждого сектора, оформляет возвраты и проверяет исходные остатки. Возвраты не входят в измеренное время. Дождитесь, пока worker обработает очередь.
+Hot sends every purchase to sector 16. With 160 attempts and 120 free places, expect 120 successes and 40 HTTP 409 responses. Spread sends ten attempts to each sector. The generator checks every remaining count, refunds accepted orders and compares the final inventory with the initial snapshot.
 
-Сравнивайте распределение запросов и корректность. Разное количество отказов, файловый кэш и общие ресурсы ноутбука мешают считать этот опыт строгим доказательством линейного ускорения. Для дополнительного сравнения без отказов попробуйте --count 96.
+The second run gives both modes enough inventory to complete all 96 purchases. Compare throughput, median latency and p95. Throughput includes HTTP 409 responses. Latency excludes the time a task waits for a free client slot. Refunds are outside the timed section. Different rejection rates, caching and shared laptop resources limit conclusions about scaling. Repeat the runs before drawing broader conclusions.
 
-### Шаг 8. Кворум при холодном старте
+### Step 8. Demonstrate the price quorum
 
-Сохраните этот опыт для дополнительных вопросов. На уже запущенном шлюзе цена кэшируется. Поэтому требуется перезапуск gateway. Все команды выполняются в той же папке.
+The gateway caches the price. Restart it so a new round is required.
 
 ~~~powershell
 docker compose stop shard0 shard1
 docker compose restart gateway
+Start-Sleep -Seconds 3
+Invoke-RestMethod http://127.0.0.1:8080/api/stats | ConvertTo-Json -Depth 6
 ~~~
 
-После запуска gateway обновите /api/stats. В наборе голосующих 0, 1, 2 остался только узел 2. Узел 3 не голосует. Ожидается price = null, покупка заблокирована. После старта одного голосующего появляется большинство.
+Only voter 2 is available. Shard 3 does not vote. The top-level price should be null even if the remaining voter remembers 15,000 KZT.
 
 ~~~powershell
 docker compose start shard1
-~~~
-
-Обновите /api/stats. Теперь доступны 1 и 2. Цена снова согласована. Завершите опыт.
-
-~~~powershell
+Start-Sleep -Seconds 3
+Invoke-RestMethod http://127.0.0.1:8080/api/stats | ConvertTo-Json -Depth 6
 docker compose start shard0
 docker compose ps
 ~~~
 
-**Что именно согласовано.** Здесь реализован учебный одноразовый Paxos для одной неизменяемой цены концерта. Инициатор генерирует уникальный номер раунда. В фазе prepare участники обещают не принимать более старые предложения и сообщают ранее принятое значение. Инициатор берёт значение с наивысшим принятым раундом среди ответившего большинства либо стартовую цену. В фазе accept он получает два подтверждения из трёх. Любые два большинства пересекаются хотя бы в одном узле. Обещания и принятые значения сохраняются в таблице voter. Смена PRICE после принятия решения не должна менять цену того же концерта. Кворум не реплицирует заказы. Предполагаются постоянные идентификаторы узлов, сохранность их дисков, доверенная внутренняя сеть и отсутствие злонамеренных участников.
+With voters 1 and 2 available, the gateway can establish the price. Compare their ballot and price fields.
 
-## 4. Завершение и восстановление
+In this single-decree Paxos implementation, each voter records the highest promised ballot and its last accepted proposal. The proposer obtains promises from at least two voters, then carries forward the value attached to the highest accepted ballot among those replies. If none exists, it uses the configured price. Two acceptances establish a decision. Any two majorities intersect. The protocol assumes persistent voter storage, fixed identities and trusted participants. It decides one concert price. It does not replicate orders.
+
+## 4. Stop and resume
 
 ~~~powershell
 docker compose up -d
@@ -203,17 +202,17 @@ docker compose ps
 docker compose down
 ~~~
 
-Первая команда вернёт остановленные сервисы. Последняя останавливает и убирает контейнеры проекта, сохраняя именованные тома. Для следующей демонстрации используйте docker compose up -d. После изменения кода используйте docker compose up -d --build. Для наблюдения вживую запустите docker compose logs -f worker shard1. Ctrl+C завершает просмотр логов.
+The first command restores stopped services. The last removes containers and the network while retaining named volumes. Compare the sold and revenue fields of the replica before and after a new startup. Use docker compose up -d --build after changing the code. Follow logs with docker compose logs -f worker shard1. Press Ctrl+C to leave log view.
 
-**Сброс данных.** Команда `docker compose down -v` удаляет тома проекта, все заказы, историю, согласованную цену и позиции чтения. Выполняйте её только при осознанном полном сбросе учебного стенда. Избирательное удаление томов может нарушить согласованность. Для обычной остановки достаточно down.
+**Data loss warning.** Running docker compose down -v removes the project's named volumes, including orders, votes, messages and stream positions. Only use it for an intentional full reset. Removing individual volumes can leave the stores inconsistent.
 
-## 5. Как читать код и отвечать на вопросы
+## 5. Code walkthrough and defense questions
 
-### От запроса до SQL
+### From an HTTP request to SQL
 
-Откройте common.py. Модель Purchase проверяет сектор, целое количество и UUID. Модель Sale дополнительно содержит установленную сервером цену. Клиент не может подменить сумму через публичный API. Затем откройте gateway.py, функцию buy. Выражение p.sector%4 выбирает ровно один адрес из NODES. При недоступном узле шлюз возвращает 503. После тайм-аута результат операции может быть неизвестен, поэтому нужно повторить запрос с исходным ключом.
+In common.py, Purchase validates the sector, quantity and UUID. Sale also includes a price supplied by the gateway. In gateway.py, buy routes one request to the owner of the sector. A timeout can leave the outcome unknown. Retrying with the original key lets the caller recover the existing order.
 
-Перейдите в shard.py. Функция check дополнительно проверяет принадлежность сектора. Функция buy ищет заказ по идентификатору «сектор-UUID». Если его нет, выполняется условное изменение.
+In shard.py, check rejects a request sent to the wrong shard. The order ID combines the sector number and UUID. If no order exists, buy performs a conditional update.
 
 ~~~sql
 UPDATE sectors
@@ -221,84 +220,84 @@ SET remaining = remaining - ?, version = version + 1
 WHERE id = ? AND remaining >= ?;
 ~~~
 
-Знаки вопроса — параметры запроса. Для покупки двух мест в секторе 5 подставляются 2, 5, 2. Если остался один билет, условие ложно, изменённых строк нет и возвращается 409. При успехе записывается заказ, затем функция record строит событие и записывает его в outbox.
+For two tickets in sector 5 the bound parameters are 2, 5 and 2. With one place remaining, the update changes zero rows and the API returns HTTP 409. On success the code inserts the order and record writes the outgoing event.
 
-В common.py функция db при записи выполняет BEGIN IMMEDIATE. SQLite допускает одного активного писателя в рамках файла. Другой писатель ждёт освобождения блокировки в пределах тайм-аута. При успехе выполняется commit, при исключении rollback. Если запись события завершится ошибкой, изменение остатка и заказ также откатятся. Четыре файла позволяют разным узлам писать независимо. Запросы к одному шарду могут ждать даже для разных секторов. WAL помогает параллельному чтению во время записи.
+The db context manager in common.py uses BEGIN IMMEDIATE for writes. SQLite allows one active writer per file. A competing writer waits up to the connection timeout. A successful operation commits. An exception rolls back the entire local transaction, including an inventory change made before an outbox failure. WAL permits readers to continue while a write is in progress. Separate files allow independent writers on different shards.
 
-### Таблицы и гарантии
+### Tables and guarantees
 
-| Таблица | Ключ и назначение |
+| Table | Key and role |
 |---|---|
-| sectors | id — номер сектора. capacity — вместимость. remaining — свободные места. version растёт на 1 при каждом изменении |
-| orders | id — уникальный заказ. sector — внешний ключ на sectors.id. qty, total, status и created описывают продажу |
-| outbox | seq задаёт локальный порядок. event_id уникален. payload содержит JSON. sent показывает подтверждение отправки |
-| voter | Единственная строка хранит обещание и принятое предложение |
-| sales | В проекции одна строка на заказ. Выручка суммируется только для статуса sold |
-| inventory | Последнее полученное состояние изменившихся секторов. До первого события строки сектора нет |
-| events | Журнал применённых событий с уникальным event_id и локальным порядком обработки |
-| offsets | Последний обработанный Redis ID каждого потока |
+| sectors | id identifies a sector. Capacity is fixed. Remaining places must stay between zero and capacity. Each change increments version. |
+| orders | id uniquely identifies an order. The sector column references sectors.id. Quantity, total, status and creation time describe the purchase. |
+| outbox | seq orders events within the shard. event_id is unique. payload contains JSON. sent tracks delivery acknowledgement. |
+| voter | A single slot stores the promised ballot, accepted ballot and accepted price. |
+| sales | One row per order. Only orders with status sold contribute to reported revenue. |
+| inventory | Latest reported state of sectors that have emitted events. Untouched sectors have no row yet. |
+| events | Unique event IDs, payloads and the local order of processing. |
+| offsets | Last applied Redis ID for each stream. |
 
-Инвариант для одного сектора — remaining плюс сумма qty всех его заказов со статусом sold равна capacity. Суммы хранятся в целых тенге, чтобы исключить ошибки округления. Время записывается в UTC в формате ISO 8601. Индекс by_sector(sector, created DESC) ускоряет вывод последних заказов. Частичный индекс pending охватывает только неопубликованные события. Индексы занимают место и требуют обновлений при записи.
+For each sector, remaining places plus the sum of active ticket quantities must equal capacity. Amounts use whole KZT to avoid floating point rounding. Times use UTC in ISO 8601 format. The by_sector index supports recent-order queries. The partial pending index covers unsent events. Indexes consume storage and add work to writes.
 
-### События, форматы и повторная доставка
+### Events, formats and replay
 
-Контракт события версии 1 содержит v, event_id, type, shard, order, state и at. Заказ включает ID, сектор, количество, итоговую сумму, статус и время. Состояние содержит номер сектора, вместимость, остаток и версию. json.dumps сериализует объект в текст. В Redis текст лежит в поле json. worker.py вызывает json.loads. Для добавления необязательного поля старый потребитель может продолжать читать знакомые поля. Для несовместимой версии сначала обновите потребителя. Сейчас неизвестная версия останавливает обработку пакета до исправления.
+Version 1 carries v, event_id, type, shard, order, state and at. The order includes its ID, sector, quantity, total, status and creation time. The state includes capacity, remaining places and version. The relay sends JSON in a Redis field named json. The worker parses this field with json.loads. An old consumer can ignore new optional fields. Deploy support for an incompatible version before publishing it. An unknown version currently blocks the affected batch until the problem is corrected.
 
-В shard.py отправитель relay берёт до 100 ожидающих записей по порядку seq. XADD записывает их в поток соответствующего шарда. Если процесс завершится после XADD и до sent = 1, запись может прийти вторично. В worker.py обработчик apply проверяет уникальность event_id и фиксирует данные вместе с курсором. Если worker остановится до commit, пакет будет прочитан повторно. Модель доставки называется at-least-once при сохранности дисков и последующем восстановлении сервисов. Повторное применение одного event_id не меняет выручку. Сквозная гарантия exactly-once не заявляется.
+The relay reads up to 100 pending events by sequence and publishes them with XADD. A crash between publication and the sent update can cause a duplicate. The worker stores the processed event ID, new rows and cursor in one transaction. If it crashes before committing, it reads the batch again. UUID deduplication prevents repeated revenue under at-least-once delivery, assuming intact storage and eventual service recovery.
 
-Внутри одного шарда порядок поддерживают один отправитель, seq, поток Redis и один worker. Глобального порядка между четырьмя потоками нет. Интерфейс показывает порядок применения в проекции. Не запускайте несколько копий worker или relay для одного потока без переработки координации.
+One relay per shard and a single worker preserve local stream order. Events across shards have no global ordering. The dashboard displays application order in the read model. Adding parallel workers requires coordination over stream ownership and cursors.
 
-### Репликация и масштабирование
+### Replication and scaling
 
-В этом проекте репликация логическая и асинхронная. Часть полей заказов и остатков переносится в отдельную SQL-базу через события. Это специализированная модель чтения для отчётов. Она не содержит полной копии первичных баз и не может автоматически заменить потерянный шард. Redis использует AOF для записи на диск. AOF сам по себе не создаёт вторую копию на другом сервере. Все контейнеры учебного стенда находятся на одном компьютере.
+The worker copies selected order and inventory data through asynchronous logical replication. The read model supports reporting. It cannot automatically replace a lost primary. Redis AOF persists writes to disk. It does not provide a second server. All containers in the demo share one physical computer.
 
-При увеличении нагрузки узкими местами могут стать популярный сектор, шлюз, одиночный Redis и worker. Запрос /api/stats обращается ко всем узлам параллельно и собирает ответы. Это не единый транзакционный снимок четырёх файлов. Для крупной установки понадобятся отдельные серверы, резервирование, мониторинг отставания и политика очистки журналов. Горячий сектор можно поделить на ряды с отдельными квотами. Тогда заказ на несколько рядов потребует продуманной схемы резервирования.
+A popular sector, the single gateway, the broker and the worker can become bottlenecks. The stats endpoint combines parallel requests without a single transactional snapshot across files. A larger deployment would need redundant services, primary backups, lag monitoring and retention policies. Dividing a popular sector into rows could distribute writes further, at the cost of coordinating bookings that span rows.
 
-**Можно просто поменять 4 на 5?** Нет. Для сектора 9 прежний адрес 1 станет 4, а данные останутся на узле 1. Сначала вводят таблицу владения или виртуальные разделы, переносят данные, догоняют изменения, сверяют версии и остатки, затем переключают маршрутизацию с защитой от двух писателей. Автоматической перебалансировки здесь нет.
+**Can we change the shard count from four to five?** Sector 9 would move from shard 1 to shard 4 by calculation while its existing data would remain on shard 1. A migration would need a routing map, data transfer, replay of concurrent updates, verification of versions and counts, and a controlled switch to a single new owner.
 
-**Почему не одна большая транзакция на все узлы?** Один заказ привязан к сектору. Локальной транзакции достаточно. Если появится корзина из разных секторов, понадобится дополнительный протокол, например временное резервирование, подтверждение и компенсация при отказе. Такой корзины в проекте нет.
+**Why use local transactions?** Each order belongs to a single sector. A shopping cart spanning multiple sectors would need a reservation protocol with confirmation and compensation on failure.
 
-**Почему Redis Streams?** Нужен сохраняемый журнал, который можно дочитать после простоя. Для демонстрации достаточно четырёх потоков и XREAD с явно сохранёнными курсорами. Обычная публикация без сохранения сообщений не позволяет остановленному обработчику прочитать пропущенные события.
+**Why Redis Streams?** A durable log and explicit cursors allow the worker to recover messages after downtime. A transient notification alone cannot provide that replay.
 
-**Почему SQLite?** Каждый раздел имеет своего писателя и небольшой локальный набор данных. Физические файлы и их SQL легко проверить. Это удобная модель для эксперимента на ноутбуке. При высокой конкуренции в одном разделе и требованиях к отказоустойчивости понадобятся более мощные узлы и репликация основной базы.
+**Why SQLite?** Separate files make ownership and SQL behavior easy to inspect on one laptop. High write contention within a partition or strict availability requirements would justify stronger database infrastructure and primary replication.
 
-## 6. Что показать по каждому критерию
+## 6. Match the demonstration to the exam rubric
 
-| Баллы | Критерий | Доказательство на защите |
-|---|---|---|
-| 10 | Архитектура и основы | Открыть схему, назвать путь запроса, сравнить p95, объяснить локальный отказ |
-| 15 | Модели, запросы и хранение | Показать schema.sql, FK, CHECK, WAL, inspect_db.py и индекс |
-| 5 | Форматы | Раскрыть JSON в интерфейсе и тот же event_id в Redis |
-| 10 | Репликация и разделение | Сопоставить секторы и файлы, остановить worker, показать сходимость |
-| 15 | Транзакции и согласованность | Условный UPDATE, commit, rollback, повтор по ключу, кворум цены |
-| 10 | Распределённая система | Отключить один шард и показать продажу на другом |
-| 15 | Событийная архитектура | Показать два типа событий, XREVRANGE, отложенную публикацию и повтор |
-| 10 | Реализация | Покупка, возврат, проверка лимита, параллельный тест |
-| 10 | Демонстрация | Объяснить ограничения и самостоятельно изменить запрос или код |
+| Points | Criterion | Evidence |
+|---:|---|---|
+| 10 | Architecture and foundations | Trace a purchase on the diagram and explain latency and partial failure. |
+| 15 | Models, queries and storage | Show foreign keys, checks, WAL, the inspection script and index plan. |
+| 5 | Encoding and formats | Match the event UUID in the dashboard and Redis JSON. |
+| 10 | Replication and partitioning | Show sector ownership, stop the worker and observe convergence. |
+| 15 | Transactions and consistency | Explain the conditional update, rollback, idempotency and price quorum. |
+| 10 | Distributed systems | Stop a shard and complete a purchase on another. |
+| 15 | Event-driven architecture | Show both event types, the outbox, replay and delivery acknowledgement. |
+| 10 | Implementation | Buy, refund, test limits and run concurrent requests. |
+| 10 | Technical explanation | Discuss limitations and make a small change during the defense. |
 
-### Если преподаватель попросит изменить проект
+### Possible live changes
 
-- Выведите пять последних заказов вместо тридцати. В detail файла shard.py замените LIMIT 30 на LIMIT 5. В index.html поменяйте подпись «Последние 30». Пересоберите контейнеры и обновите страницу.
-- Для лимита 6 билетов измените le=8 в Purchase на le=6 и цикл i<=8 в интерфейсе на i<=6. Для полного соответствия обновите CHECK в schema.sql. Существующие таблицы не меняются от CREATE TABLE IF NOT EXISTS. Для действующих данных нужна миграция. Через Swagger проверьте, что qty=7 возвращает 422.
-- Покажите перенос нагрузки без изменения исходников. Сравните --workers 4 и --workers 24 с --count 96. Запишите p95 и количество успешных покупок.
+- To show five recent orders, change LIMIT 30 to LIMIT 5 in detail in shard.py. Update the Latest 30 label in index.html, rebuild and reload.
+- To limit purchases to six tickets, change le=8 in Purchase and the quantity loop in index.html. Update the SQL check for new installations. Existing tables require a migration because CREATE TABLE IF NOT EXISTS leaves them unchanged. Test quantity 7 through Swagger and expect 422.
+- Compare four and 24 concurrent clients with 96 requests. Record p95 and completed purchases for each run.
 
-## 7. Git и сдача проекта
+## 7. Git and submission
 
-Проверьте ветку main и доступ преподавателя к репозиторию. Перед сдачей убедитесь, что каждый участник может объяснить собственный вклад и показать работу системы. Для проверки последнего коммита выполните `git log -1 --oneline`.
+Run git status and git log -1 --oneline from the repository root. Check that the instructor can access the correct branch. Each participant should contribute, explain the whole system and submit the work in Canvas by the deadline. Follow course rules for AI assistance. The original SectorFlow prototype was developed with AI assistance.
 
-## 8. Если что-то пошло не так
+## 8. Troubleshooting
 
-| Симптом | Действие |
+| Symptom | Action |
 |---|---|
-| no configuration file provided | Откройте PowerShell в папке с compose.yaml |
-| Cannot connect to Docker daemon | Откройте Docker Desktop, дождитесь Server в docker version |
-| Порт 8080 занят | В compose.yaml замените 127.0.0.1:8080:8000 на 127.0.0.1:8088:8000, выполните up -d и используйте порт 8088 в браузере и PowerShell |
-| Страница не открывается | Выполните docker compose ps -a и docker compose logs --tail=50 gateway |
-| Цена отсутствует | Запустите shard0, shard1, shard2 и обновите stats |
-| Реплика отстаёт | Проверьте docker compose logs --tail=30 worker redis, затем запустите остановленные сервисы |
-| 409 при покупке | Проверьте доступные места и не использован ли ключ с другим количеством |
-| 422 | Проверьте диапазон сектора, qty и UUID |
-| Ошибка сети после покупки | Повторите с тем же ключом. На странице для этого предусмотрена кнопка повтора. Не обновляйте страницу до повтора, ключ хранится в памяти |
-| Тест показывает другие числа | Проверьте свободные места, фоновые покупки, параметры count и workers |
+| No configuration file | Open PowerShell in the directory containing compose.yaml. |
+| Cannot connect to Docker | Start Docker Desktop and wait for the Server section in docker version. |
+| Port 8080 is allocated | Check docker ps --filter "publish=8080". Stop the conflicting demo if appropriate, or change the host binding to 127.0.0.1:8088:8000 and use port 8088 in the browser. |
+| Dashboard shows Disconnected | Open the HTTP address instead of opening index.html directly. Check docker compose ps -a and docker compose logs --tail=50 gateway. |
+| Price unavailable | Restore at least two of shards 0, 1 and 2, then refresh stats. |
+| Reporting falls behind | Inspect docker compose logs --tail=30 worker redis and start any stopped services. |
+| HTTP 409 | Check free places and whether the order key was used with a different quantity. |
+| HTTP 422 | Check the sector, quantity and UUID. |
+| Connection lost after purchase | Click Retry with the same key before refreshing. The page keeps the pending key in memory. |
+| Load test counts differ | Check inventory, competing orders, client count and request count. |
 
-**Короткий вывод для защиты.** «Мы проверили, что один сектор имеет одного владельца, а одинаковый запрос не списывает места дважды. При 160 попытках занять 120 мест не возникло отрицательного остатка. Отказ одного шарда затрагивает его секторы. При остановке аналитики продажи продолжаются, а после восстановления обработчик дочитывает журнал. Основной компромисс — отчёты могут временно отставать, а популярный сектор остаётся горячей точкой».
+**Closing statement.** Each sector has one inventory owner. Retrying the same purchase does not reserve tickets twice. When 160 buyers competed for 120 places, the service sold 120 and rejected 40. A shard outage affected its own sectors. During a reporting outage, sales continued and the worker caught up after recovery. Reporting lag and concentrated demand remain the main tradeoffs.

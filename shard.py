@@ -49,7 +49,7 @@ def buy(p: Sale):
         changed = c.execute('''UPDATE sectors SET remaining=remaining-?,version=version+1
             WHERE id=? AND remaining>=?''', (p.qty, p.sector, p.qty))
         if not changed.rowcount:
-            raise HTTPException(409, 'Недостаточно мест')
+            raise HTTPException(409, 'Not enough places available')
         c.execute("INSERT INTO orders VALUES(?,?,?,?,'sold',?)",
                   (oid, p.sector, p.qty, p.price*p.qty, datetime.now(timezone.utc).isoformat()))
         return record(c, oid, 'TicketSold')

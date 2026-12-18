@@ -1,4 +1,44 @@
-## Фактический вывод
+# SectorFlow verification notes
+
+## English edition · 18 December 2026
+
+Verified with Python 3.12, Redis 6.2.14 with AOF, Chromium and separate Linux processes. The dashboard purchase and refund were tested in Chromium. The mobile check confirmed that the page fits a 375 px viewport. The restart check recovered 10 active tickets and 150,000 KZT in both the primary counts and reporting totals. Docker Compose and GitHub Actions were not run for this translation. Compose targets Redis 7.4.
+
+~~~text
+PASS cold gateway needs 2 out of 3 voters
+PASS browser desktop, refund, mobile width
+PASS routing and quorum
+PASS validation, sale and idempotency
+PASS refund, stream delivery and replica
+PASS worker lag and catch-up
+PASS duplicate event
+PASS broker delay and outbox recovery
+PASS isolated partition outage
+PASS four orders, 10 tickets 150000 KZT
+hot {200: 120, 409: 40} 140.5 req/s p50=50.9ms p95=737.4ms
+PASS no oversell, inventory restored
+spread {200: 160} 228.6 req/s p50=45.1ms p95=345.7ms
+PASS no oversell, inventory restored
+hot {200: 96} 177.2 req/s p50=50.9ms p95=393.8ms
+PASS no oversell, inventory restored
+spread {200: 96} 205.8 req/s p50=70.0ms p95=179.9ms
+PASS no oversell, inventory restored
+hot {200: 120, 409: 380} 240.3 req/s p50=112.9ms p95=570.1ms
+PASS no oversell, inventory restored
+spread {200: 500} 209.1 req/s p50=166.5ms p95=265.8ms
+PASS no oversell, inventory restored
+hot {200: 120, 409: 880} 201.4 req/s p50=181.1ms p95=644.7ms
+PASS no oversell, inventory restored
+spread {200: 1000} 152.2 req/s p50=307.2ms p95=504.1ms
+PASS no oversell, inventory restored
+PASS full restart, 10 tickets and 150000
+~~~
+
+The runs used 24 clients for 160 and 96 requests, 40 for 500, and 50 for 1,000. Hot targets one sector of 120 places. Spread distributes bookings across all sectors. Throughput counts rejected requests too. The measurements are individual local observations, not production capacity estimates.
+
+## Original baseline · 16 December 2026
+
+Original Linux run with Python 3.12, the pinned dependencies, Redis 6.2.14 with AOF, Chromium and fresh databases. The Compose YAML was checked structurally.
 
 ~~~
 PASS cold gateway needs 2 out of 3 voters
@@ -20,11 +60,11 @@ PRAGMA integrity_check
 ok
 ~~~
 
-Один прогон, 24 одновременных клиента, по 160 попыток в каждом режиме. Тест выполняет возвраты после измерения. Время и производительность зависят от среды. Обе проверки не доказывают готовность системы к промышленной нагрузке.
+The baseline used 24 concurrent clients and 160 attempts per mode. Refunds ran after timing. The Windows results in the README came from separate runs.
 
-## Повтор локальной проверки без Docker
+## Reproduce locally without Docker
 
-Дополнительный вариант для Linux. Нужны Python 3.12 и установленный redis-server. Используйте пустой каталог данных и свободные порты 6379, 8080, 8100–8103. Не подключайте внешний или общий Redis. Все команды выполняются из корня проекта в одном терминале.
+Use Linux, Python 3.12 and a dedicated local Redis server. Start with a fresh project directory, no data folder and free ports 6379, 8080 and 8100–8103. Run the commands in one terminal from the repository root. Never run these failure tests against a shared broker.
 
 ~~~bash
 python3.12 -m venv .venv
@@ -42,9 +82,11 @@ python scripts/load.py --local
 NODE=1 python scripts/inspect_db.py
 ~~~
 
-quorum.py нужно запускать до первого запроса к stats или buy и до открытия страницы, пока у шлюза нет цены. failures.py временно приостанавливает собственные локальные процессы по PID из data, поэтому применяйте только со свежим dev.py и выделенным Redis в той же среде. Для Docker используйте сценарии из руководства. Браузерная проверка проведена отдельно через Playwright — сектор 6, два билета, появление заказа, возврат, отсутствие горизонтальной прокрутки при ширине 375 px. После запуска вручную верните все билеты перед тестами отказов.
+Run quorum.py before opening the interface or making a stats or buy request. The gateway must still have an empty price cache. The failures script uses PIDs from data to pause the local processes. Use it only with the fresh local dev.py instance and its private Redis. For Docker use the manual failure scenarios in the demo guide.
 
-Для остановки локальной проверки в том же терминале выполните следующие команды.
+To repeat the browser check, select sector 6, buy two tickets, verify the order and the new replica count, then refund the order. Return all test tickets before running failure checks.
+
+Stop the local demo in the same terminal once the checks finish.
 
 ~~~bash
 kill -INT "$runner"
